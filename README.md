@@ -209,6 +209,7 @@ later ones; v6, v8, v9 and v11 share the same 3,000 dev clips.
 | v10 | 2026-10 | stopped by hand after 1 epoch | 1 | 55.21 | n/m |
 | **v11** | 2026-10-25 | Common Voice + ISSAI, 100,000 clips | 18 | **51.66** | **45.6%** |
 | 2x width | 2026-11-07 | `ASR_WIDTH=2`, as a future teacher | 1 | 72.5 | stopped |
+| pruned 0.75 | 2026-11-17 | v11 pruned to 38,375 parameters (`scripts/prune_asr.py`), then Common Voice + ISSAI + FLEURS tr ×4, 110,883 clips | 3 | 57.48 | 51.2% |
 
 n/r: not recorded. n/m: not measured. v11 also moved to a shared front end
 (`scripts/asr_shared.py`, `scripts/text_norm.py`) that pads with -80 dB
@@ -221,6 +222,24 @@ now takes `ASR_WIDTH` (default 1, the unchanged v11 model) to build a wider
 model as a teacher. A double-width run needed 143 minutes for one epoch on
 the CPU next to two other trainings and was stopped; nothing from it is
 published.
+
+**2026-11-17:** the owner asked to prune the model anyway and train it on a new
+dataset, as a measured experiment. `scripts/prune_asr.py` keeps the 75% most important
+conv filters, GRU units and dense units by L1 weight (63,955 → 38,375 parameters,
+40% fewer). It was trained for 3 epochs (about 4 CPU hours) on v11's data plus
+[FLEURS](https://huggingface.co/datasets/google/fleurs) Turkish (CC BY 4.0, 2,526 training
+clips repeated 4 times). Greedy CER on the same 500 clips per test set:
+
+| Model | Parameters | Common Voice | ISSAI | FLEURS |
+|---|---:|---:|---:|---:|
+| v11 | 63,955 | 45.6% | 46.3% | 43.7% |
+| pruned, before training | 38,375 | n/m | n/m | 85.7% |
+| pruned 0.75, 3 epochs | 38,375 | 51.2% | 50.9% | 47.4% |
+
+As expected for an underfitting model, the smaller one is 4-6 points worse; it was still
+improving (validation loss 59.7 → 57.9 → 57.5), but epochs slowed from 36 to 117 minutes on
+the shared CPU. Not published; v11 stays the baseline. The gap is smallest on FLEURS (3.7
+points against 4.6 and 5.6), a small sign that the new data helped there.
 
 ### Roadmap
 
@@ -283,6 +302,7 @@ its own license, and attribution is required where the license says so.
 | Mozilla Common Voice, Turkish (Scripted and Spontaneous Speech) | CTC baseline training and evaluation | CC0 | [Mozilla Data Collective](https://datacollective.mozillafoundation.org/) |
 | Multilingual Spoken Words Corpus (MSWC), Turkish | Candidate `unknown` class: 75,097 one-second clips of 2,965 words | CC BY 4.0 | [MLCommons/ml_spoken_words](https://huggingface.co/datasets/MLCommons/ml_spoken_words) |
 | Turkish Speech Command Dataset, Murat Kurtkaya (2021) | Candidate `unknown` class and command words: 26,484 one-second clips of 14 words, including "iptal" (1,952 clips, the `cancel` command itself), "geri" (1,880) and "aç" (1,955) | **CC BY-NC-SA 4.0** | [Kaggle](https://www.kaggle.com/datasets/muratkurtkaya/turkish-speech-command-dataset) |
+| FLEURS, Turkish (tr_tr), Google | Extra CTC training data in the 2026-11-17 pruning experiment (not in any published model) | CC BY 4.0 | [google/fleurs](https://huggingface.co/datasets/google/fleurs) |
 | ISSAI Turkish Speech Corpus | Candidate background speech: 218 hours | MIT | [issai/Turkish_Speech_Corpus](https://huggingface.co/datasets/issai/Turkish_Speech_Corpus) |
 
 Common Voice and a subset of ISSAI (59,436 clips) have been used for the CTC
