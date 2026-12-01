@@ -44,10 +44,19 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--cmvn", action="store_true",
+                        help="Apply per-clip CMVN normalization and zero-padding (matches train_asr_conv1d_gpu.py)")
     parser.add_argument("--output", type=Path,
                         default=ROOT / "artifacts" / "asr_common_voice_stage0" / "evaluation.json")
     args = parser.parse_args()
+    import os
+    def _map(p: str) -> str:
+        if os.name != "nt" and len(p) > 2 and p[1] == ":":
+            return f"/mnt/{p[0].lower()}{p[2:].replace(chr(92), '/')}"
+        return p
     rows = [json.loads(line) for line in args.data.read_text(encoding="utf-8").splitlines()]
+    for r in rows:
+        r["audio_path"] = _map(r["audio_path"])
     rows = [row for row in rows if normalise(row["transcript"]) and Path(row["audio_path"]).is_file()]
     random.Random(args.seed).shuffle(rows)
     rows = rows[:args.limit]
@@ -59,7 +68,14 @@ def main() -> None:
     for start in range(0, len(rows), args.batch_size):
         batch = rows[start:start + args.batch_size]
         features = [extract_features(row["audio_path"]) for row in batch]
-        inputs = pad_features(features)
+        if args.cmvn:
+            features = [((f - f.mean(axis=0, keepdims=True)) / (f.std(axis=0, keepdims=True) + 1e-5)).astype(np.float32) for f in features]
+            max_t = max(f.shape[0] for f in features)
+            inputs = np.zeros((len(features), max_t, features[0].shape[1]), dtype=np.float32)
+            for idx, f in enumerate(features):
+                inputs[idx, :f.shape[0]] = f
+        else:
+            inputs = pad_features(features)
         lengths = np.array([(item.shape[0] + 1) // 2 for item in features], dtype=np.int32)
         probabilities = model.predict(inputs, verbose=0)
         decoded, _ = tf.keras.backend.ctc_decode(probabilities, lengths, greedy=True)
