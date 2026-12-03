@@ -96,8 +96,8 @@ def spec_augment(x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 class CachedSequence(tf.keras.utils.Sequence):
-    def __init__(self, items, batch_size: int, train: bool, seed: int = 0):
-        self.items, self.batch_size, self.train = items, batch_size, train
+    def __init__(self, items, batch_size: int, train: bool, seed: int = 0, stride: int = 2):
+        self.items, self.batch_size, self.train, self.stride = items, batch_size, train, stride
         self.rng = np.random.default_rng(seed)
         self.indices = np.arange(len(items))
         self.on_epoch_end()
@@ -128,7 +128,7 @@ class CachedSequence(tf.keras.utils.Sequence):
         for i, (m, l) in enumerate(zip(mels, labs)):
             x[i, :m.shape[0]] = m
             y[i, :len(l)] = l
-            in_len[i, 0] = (m.shape[0] + 1) // 2
+            in_len[i, 0] = (m.shape[0] + self.stride - 1) // self.stride
             lab_len[i, 0] = len(l)
         return {"features": x, "labels": y, "input_len": in_len, "label_len": lab_len}, None
 
@@ -140,8 +140,17 @@ class CtcLoss(tf.keras.layers.Layer):
         return logits
 
 
-def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1):
-    """cuDNN-safe residual dilated Conv1D block (bottleneck 1x1 -> dilated k -> 1x1)."""
+def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1, dwsep: bool = False):
+    """cuDNN-safe residual dilated Conv1D block (standard bottleneck or Depthwise-Separable)."""
+    if dwsep:
+        y = tf.keras.layers.SeparableConv1D(filters, kernel, padding="same", dilation_rate=dilation, use_bias=False)(x)
+        y = tf.keras.layers.BatchNormalization()(y)
+        y = tf.keras.layers.ReLU()(y)
+        y = tf.keras.layers.Dropout(drop)(y)
+        y = tf.keras.layers.Conv1D(filters, 1, padding="same", use_bias=False)(y)
+        y = tf.keras.layers.BatchNormalization()(y)
+        y = tf.keras.layers.Add()([x, y])
+        return tf.keras.layers.ReLU()(y)
     mid = filters // 2
     y = tf.keras.layers.Conv1D(mid, 1, padding="same", use_bias=False)(x)
     y = tf.keras.layers.BatchNormalization()(y)
@@ -156,8 +165,8 @@ def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1):
     return tf.keras.layers.ReLU()(y)
 
 
-def build_conv1d_64k(lr: float = 3e-3, filters: int = 56) -> tuple[tf.keras.Model, tf.keras.Model]:
-    """Dilated Conv1D Turkish CTC model (C=56 ~51K params, C=96 ~142K params)."""
+def build_conv1d_64k(lr: float = 3e-3, filters: int = 56, stride: int = 2, dwsep: bool = False) -> tuple[tf.keras.Model, tf.keras.Model]:
+    """Dilated Conv1D Turkish CTC model (supports stride 2/4 and Depthwise-Separable blocks)."""
     features = tf.keras.Input(shape=(None, N_MELS), name="features")
     labels = tf.keras.Input(shape=(None,), dtype="int32", name="labels")
     input_len = tf.keras.Input(shape=(1,), dtype="int32", name="input_len")
@@ -167,9 +176,14 @@ def build_conv1d_64k(lr: float = 3e-3, filters: int = 56) -> tuple[tf.keras.Mode
     x = tf.keras.layers.Conv1D(C, 5, strides=2, padding="same", use_bias=False)(features)
     x = tf.keras.layers.BatchNormalization()(x)
     x = tf.keras.layers.ReLU()(x)
+    if stride == 4:
+        x = tf.keras.layers.Conv1D(C, 3, strides=2, padding="same", use_bias=False)(x)
+        x = tf.keras.layers.BatchNormalization()(x)
+        x = tf.keras.layers.ReLU()(x)
 
-    for d in (1, 2, 4, 2, 1):
-        x = conv_block(x, C, kernel=5, dilation=d, drop=0.1)
+    dilations = (1, 2, 4, 2, 1) if not dwsep else (1, 2, 4, 4, 2, 1)
+    for d in dilations:
+        x = conv_block(x, C, kernel=5, dilation=d, drop=0.1, dwsep=dwsep)
 
     x = tf.keras.layers.Dropout(0.15)(x)
     logits = tf.keras.layers.Dense(len(ALPHABET) + 1, activation="softmax", name="characters")(x)
@@ -250,6 +264,8 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=3e-3)
     ap.add_argument("--filters", type=int, default=56)
+    ap.add_argument("--stride", type=int, default=2, choices=[2, 4])
+    ap.add_argument("--dwsep", type=int, default=0)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--cache", type=Path, default=None)
     args = ap.parse_args()
@@ -273,13 +289,24 @@ def main() -> None:
             with open(args.cache, "wb") as f:
                 pickle.dump((train_items, dev_items), f, protocol=pickle.HIGHEST_PROTOCOL)
 
-    training, inference = build_conv1d_64k(args.lr, filters=args.filters)
-    print(f"Conv1D (C={args.filters}) ASR params: {inference.count_params():,} (v11 was 63,955)", flush=True)
+    def _ctc_ok(it):
+        m, l, _ = it
+        reps = sum(1 for a, b in zip(l, l[1:]) if a == b)
+        return ((m.shape[0] + args.stride - 1) // args.stride) >= len(l) + reps + 1
+
+    if args.stride > 2:
+        n0, d0 = len(train_items), len(dev_items)
+        train_items = [it for it in train_items if _ctc_ok(it)]
+        dev_items = [it for it in dev_items if _ctc_ok(it)]
+        print(f"CTC stride={args.stride} filter: train {n0}->{len(train_items)}, dev {d0}->{len(dev_items)}", flush=True)
+
+    training, inference = build_conv1d_64k(args.lr, filters=args.filters, stride=args.stride, dwsep=bool(args.dwsep))
+    print(f"Conv1D (C={args.filters}, stride={args.stride}, dwsep={args.dwsep}) ASR params: {inference.count_params():,}", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
     ckpt = args.out / "best_training.keras"
     hist = training.fit(
-        CachedSequence(train_items, args.batch, train=True, seed=1),
-        validation_data=CachedSequence(dev_items, args.batch, train=False),
+        CachedSequence(train_items, args.batch, train=True, seed=1, stride=args.stride),
+        validation_data=CachedSequence(dev_items, args.batch, train=False, stride=args.stride),
         epochs=200,
         callbacks=[
             TimeCosine(args.lr, args.minutes),
