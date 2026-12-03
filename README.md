@@ -1,4 +1,4 @@
-# Turkish Whisper-Command ASR
+# DictarisASR *(formerly Turkish Whisper-Command ASR)*
 
 Training pipeline for a small, offline Turkish speech command recognizer,
 meant to run fully disconnected on a microcontroller-class device. It was
@@ -19,10 +19,10 @@ firmware) with its own, much larger and partly personal dataset.
 **Status: the command-classifier pipeline and its data contract are
 defined and scripted; recording the actual command dataset and clearing
 the accuracy gate (see below) has not happened yet.** On the open-vocabulary
-Turkish CTC baseline path, **Voice Hat A v1.0** (`176.8 KB` full-int8 1D-Conv
+Turkish CTC baseline path, **DictarisASR v1.0 (Voice Hat A)** (`176.8 KB` full-int8 1D-Conv
 CTC, `stride=2`, verified on a real **ESP32-P4** at **`630.46 ms` per 4 s audio**,
 `6.34×` real-time, `44.9 KB` arena) is published on
-[Hugging Face](https://huggingface.co/inviolus/erdem-asr-tr-baseline) alongside
+[Hugging Face](https://huggingface.co/inviolus/DictarisASR) alongside
 the legacy BiGRU `v11` baseline (`45.6%` CER). It scores **`28.74%` FP32 /
 `31.72%` full-int8** greedy CER on FLEURS Turkish test (`34.09%` Common Voice,
 `34.94%` MediaSpeech TR FP32). See [Where the baseline stands](#where-the-baseline-stands).
@@ -160,8 +160,8 @@ pairing by timestamp or ordering.
 
 The current model is **v11** (2026-10-25): 63,955 parameters, a 1-D
 convolution, a bidirectional GRU and a CTC character head over a 40-bin
-log-mel spectrogram. It is published as a research baseline at
-[inviolus/erdem-asr-tr-baseline](https://huggingface.co/inviolus/erdem-asr-tr-baseline).
+log-mel spectrogram. It is published as a legacy research baseline at
+[inviolus/DictarisASR](https://huggingface.co/inviolus/DictarisASR).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/asr-cer-dark.svg">
@@ -244,7 +244,7 @@ improving (validation loss 59.7 → 57.9 → 57.5), but epochs slowed from 36 to
 the shared CPU. Not published; v11 stays the baseline. The gap is smallest on FLEURS (3.7
 points against 4.6 and 5.6), a small sign that the new data helped there.
 
-#### Voice Hat A v1.0 — TFLite-Micro Conv1D CTC, ESP32-P4 Verified (2026-12-02 / 03)
+#### DictarisASR v1.0 (Voice Hat A) — TFLite-Micro Conv1D CTC, ESP32-P4 Verified (2026-12-02 / 03)
 
 To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model natively runnable on TFLite Micro without recurrent state ops, `scripts/train_asr_conv1d_gpu.py` trains a pure 1D-Conv + depthwise-separable Conv CTC network (`C=96`, `stride=2`, `176.8 KB` full-int8, calibrated on real dev log-mel frames) on **95,000 commercial-clean Turkish clips** (Common Voice CC0 + ISSAI MIT + FLEURS CC BY 4.0 + MediaSpeech TR CC BY 4.0).
 
@@ -266,8 +266,8 @@ To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model nativel
 ```python
 from huggingface_hub import hf_hub_download
 
-cfg = hf_hub_download("inviolus/erdem-asr-tr-baseline", "config.json")
-model = hf_hub_download("inviolus/erdem-asr-tr-baseline", "voice_c96_95k_ft_int8.tflite")
+cfg = hf_hub_download("inviolus/DictarisASR", "config.json")
+model = hf_hub_download("inviolus/DictarisASR", "voice_c96_95k_ft_int8.tflite")
 ```
 
 ### Roadmap
@@ -282,7 +282,7 @@ teacher for a small one.
 
 | Step | Why | Gate | Status |
 |---|---|---|---|
-| Move CTC baseline to GPU (WSL2) & TFLite-Micro Conv1D | v11 BiGRU was underfitting and too slow on CPU | CER below 40% on test sets, real MCU verification | **done 2026-12-03:** Voice Hat A v1.0 (`176.8 KB` full-int8, `630.5 ms / 4 s` on ESP32-P4) reaches **28.74% FP32 / 31.72% int8** on FLEURS TR and **34.09%** FP32 on Common Voice |
+| Move CTC baseline to GPU (WSL2) & TFLite-Micro Conv1D | v11 BiGRU was underfitting and too slow on CPU | CER below 40% on test sets, real MCU verification | **done 2026-12-03:** DictarisASR v1.0 (`176.8 KB` full-int8, `630.5 ms / 4 s` on ESP32-P4) reaches **28.74% FP32 / 31.72% int8** on FLEURS TR and **34.09%** FP32 on Common Voice |
 | Train a wider teacher, distill into a tiny student | Push full-int8 FLEURS CER below 25% | Student beats `c96_95k_ft` at ≤180 KB | planned |
 | Record the command dataset and train the command classifier | That model, not this baseline, is the deployment target | The acceptance threshold below | open |
 
@@ -331,8 +331,8 @@ its own license, and attribution is required where the license says so.
 | Mozilla Common Voice, Turkish (Scripted and Spontaneous Speech) | CTC baseline training and evaluation | CC0 | [Mozilla Data Collective](https://datacollective.mozillafoundation.org/) |
 | Multilingual Spoken Words Corpus (MSWC), Turkish | Candidate `unknown` class: 75,097 one-second clips of 2,965 words | CC BY 4.0 | [MLCommons/ml_spoken_words](https://huggingface.co/datasets/MLCommons/ml_spoken_words) |
 | Turkish Speech Command Dataset, Murat Kurtkaya (2021) | Candidate `unknown` class and command words: 26,484 one-second clips of 14 words, including "iptal" (1,952 clips, the `cancel` command itself), "geri" (1,880) and "aç" (1,955) | **CC BY-NC-SA 4.0** | [Kaggle](https://www.kaggle.com/datasets/muratkurtkaya/turkish-speech-command-dataset) |
-| FLEURS, Turkish (tr_tr), Google | CTC training & evaluation (`Voice Hat A v1.0`) | CC BY 4.0 | [google/fleurs](https://huggingface.co/datasets/google/fleurs) |
-| MediaSpeech, Turkish (tr) | CTC training & out-of-domain evaluation (`Voice Hat A v1.0`) | CC BY 4.0 | [OpenSLR 108](https://www.openslr.org/108/) |
+| FLEURS, Turkish (tr_tr), Google | CTC training & evaluation (`DictarisASR v1.0`) | CC BY 4.0 | [google/fleurs](https://huggingface.co/datasets/google/fleurs) |
+| MediaSpeech, Turkish (tr) | CTC training & out-of-domain evaluation (`DictarisASR v1.0`) | CC BY 4.0 | [OpenSLR 108](https://www.openslr.org/108/) |
 | ISSAI Turkish Speech Corpus | CTC training & candidate background speech: 218 hours | MIT | [issai/Turkish_Speech_Corpus](https://huggingface.co/datasets/issai/Turkish_Speech_Corpus) |
 
 Common Voice and a subset of ISSAI (59,436 clips) have been used for the CTC
@@ -350,7 +350,7 @@ its non-commercial, share-alike terms; see [MODEL_LICENSE.md](MODEL_LICENSE.md).
 
 - [makeshift-flipper](https://github.com/ErdemWilkinson/makeshift-flipper) —
   the ESP32-C6 handheld firmware project this model was originally scoped for
-- [turkish-ocr-tinyml](https://github.com/ErdemWilkinson/turkish-ocr-tinyml) —
+- [InviolusOCR](https://github.com/ErdemWilkinson/InviolusOCR) —
   the sibling TinyML pipeline (offline Turkish line OCR), split out for the
   same reason (separate concern, separate dataset)
 
