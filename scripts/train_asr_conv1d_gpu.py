@@ -266,6 +266,7 @@ def main() -> None:
     ap.add_argument("--filters", type=int, default=56)
     ap.add_argument("--stride", type=int, default=2, choices=[2, 4])
     ap.add_argument("--dwsep", type=int, default=0)
+    ap.add_argument("--init", type=Path, default=None, help="warm-start weights (.keras)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--cache", type=Path, default=None)
     args = ap.parse_args()
@@ -301,6 +302,9 @@ def main() -> None:
         print(f"CTC stride={args.stride} filter: train {n0}->{len(train_items)}, dev {d0}->{len(dev_items)}", flush=True)
 
     training, inference = build_conv1d_64k(args.lr, filters=args.filters, stride=args.stride, dwsep=bool(args.dwsep))
+    if args.init and args.init.is_file():
+        training.load_weights(str(args.init))
+        print(f"Warm-started from {args.init}", flush=True)
     print(f"Conv1D (C={args.filters}, stride={args.stride}, dwsep={args.dwsep}) ASR params: {inference.count_params():,}", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
     ckpt = args.out / "best_training.keras"

@@ -18,11 +18,14 @@ firmware) with its own, much larger and partly personal dataset.
 
 **Status: the command-classifier pipeline and its data contract are
 defined and scripted; recording the actual command dataset and clearing
-the accuracy gate (see below) has not happened yet.** The Common Voice
-CTC baseline (v11, 63,955 parameters, CER 45.6%) is published on
-[Hugging Face](https://huggingface.co/inviolus/erdem-asr-tr-baseline) as a
-research baseline; it is not a usable transcriber and not the deployment
-target. See [Where the baseline stands](#where-the-baseline-stands).
+the accuracy gate (see below) has not happened yet.** On the open-vocabulary
+Turkish CTC baseline path, **Voice Hat A v1.0** (`176.8 KB` full-int8 1D-Conv
+CTC, `stride=2`, verified on a real **ESP32-P4** at **`630.46 ms` per 4 s audio**,
+`6.34×` real-time, `44.9 KB` arena) is published on
+[Hugging Face](https://huggingface.co/inviolus/erdem-asr-tr-baseline) alongside
+the legacy BiGRU `v11` baseline (`45.6%` CER). It scores **`28.74%` FP32 /
+`31.72%` full-int8** greedy CER on FLEURS Turkish test (`34.09%` Common Voice,
+`34.94%` MediaSpeech TR FP32). See [Where the baseline stands](#where-the-baseline-stands).
 
 ## Two training paths
 
@@ -241,6 +244,32 @@ improving (validation loss 59.7 → 57.9 → 57.5), but epochs slowed from 36 to
 the shared CPU. Not published; v11 stays the baseline. The gap is smallest on FLEURS (3.7
 points against 4.6 and 5.6), a small sign that the new data helped there.
 
+#### Voice Hat A v1.0 — TFLite-Micro Conv1D CTC, ESP32-P4 Verified (2026-12-02 / 03)
+
+To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model natively runnable on TFLite Micro without recurrent state ops, `scripts/train_asr_conv1d_gpu.py` trains a pure 1D-Conv + depthwise-separable Conv CTC network (`C=96`, `stride=2`, `176.8 KB` full-int8, calibrated on real dev log-mel frames) on **95,000 commercial-clean Turkish clips** (Common Voice CC0 + ISSAI MIT + FLEURS CC BY 4.0 + MediaSpeech TR CC BY 4.0).
+
+**Real ESP32-P4 (`rev v1.3`, 360 MHz, ESP-IDF 5.3.5 + `esp-tflite-micro` 1.4.2):**
+- File size: **`176.8 KB`** (`voice_c96_95k_ft_int8.tflite`)
+- Arena RAM: **`44.9 KB`**
+- Latency: **`630.46 ms` per 4.0 s audio** (**`6.34×` faster than real-time**; also verified running alongside `VoxHOD-Offshore Nano` + `Flâneur` in a single `312.5 KB` firmware)
+
+**Held-out Turkish Test Benchmarks (Phase-2 Fine-Tune `voice_c96_95k_ft`):**
+
+| Benchmark (unseen test) | Clips | FP32 Greedy CER | **Full-Int8 Greedy CER** | Notes |
+|---|---:|---:|---:|---|
+| **FLEURS TR Test** | 743 | **28.74%** | **31.72%** | Passes `≤32%` Go gate (`tr_50k` beam on `c96_95k`: `31.57%` vs `31.79%` greedy) |
+| **Common Voice TR Test** | 1,000 | **34.09%** | 36.35% (`c96_95k`) | −11.5 pts vs legacy `v11` (`45.6%`) |
+| **MediaSpeech TR** (CC BY 4.0) | 1,000 | **34.94%** | 38.21% (`c96_95k`) | Out-of-domain broadcast/media Turkish |
+
+- **Stride ablation:** `stride=4` (`40 ms/frame`) collapses Turkish character CTC (`48.88%` dev CER) because fast Turkish syllables run out of CTC steps; `stride=2` (`20 ms/frame`) stays the default.
+
+```python
+from huggingface_hub import hf_hub_download
+
+cfg = hf_hub_download("inviolus/erdem-asr-tr-baseline", "config.json")
+model = hf_hub_download("inviolus/erdem-asr-tr-baseline", "voice_c96_95k_ft_int8.tflite")
+```
+
 ### Roadmap
 
 <picture>
@@ -253,8 +282,8 @@ teacher for a small one.
 
 | Step | Why | Gate | Status |
 |---|---|---|---|
-| Continue v11 on the GPU (WSL2, set up on 2026-11-07) | v11 was still improving; CPU epochs were too slow | CER below 40% on both test sets | next |
-| Train a wider teacher, distill into a 64k-parameter student | The small model underfits on its own | Student beats v11 at the same size | planned |
+| Move CTC baseline to GPU (WSL2) & TFLite-Micro Conv1D | v11 BiGRU was underfitting and too slow on CPU | CER below 40% on test sets, real MCU verification | **done 2026-12-03:** Voice Hat A v1.0 (`176.8 KB` full-int8, `630.5 ms / 4 s` on ESP32-P4) reaches **28.74% FP32 / 31.72% int8** on FLEURS TR and **34.09%** FP32 on Common Voice |
+| Train a wider teacher, distill into a tiny student | Push full-int8 FLEURS CER below 25% | Student beats `c96_95k_ft` at ≤180 KB | planned |
 | Record the command dataset and train the command classifier | That model, not this baseline, is the deployment target | The acceptance threshold below | open |
 
 ### Wispr Flow History (personal data, opt-in, local-only)
@@ -302,8 +331,9 @@ its own license, and attribution is required where the license says so.
 | Mozilla Common Voice, Turkish (Scripted and Spontaneous Speech) | CTC baseline training and evaluation | CC0 | [Mozilla Data Collective](https://datacollective.mozillafoundation.org/) |
 | Multilingual Spoken Words Corpus (MSWC), Turkish | Candidate `unknown` class: 75,097 one-second clips of 2,965 words | CC BY 4.0 | [MLCommons/ml_spoken_words](https://huggingface.co/datasets/MLCommons/ml_spoken_words) |
 | Turkish Speech Command Dataset, Murat Kurtkaya (2021) | Candidate `unknown` class and command words: 26,484 one-second clips of 14 words, including "iptal" (1,952 clips, the `cancel` command itself), "geri" (1,880) and "aç" (1,955) | **CC BY-NC-SA 4.0** | [Kaggle](https://www.kaggle.com/datasets/muratkurtkaya/turkish-speech-command-dataset) |
-| FLEURS, Turkish (tr_tr), Google | Extra CTC training data in the 2026-11-17 pruning experiment (not in any published model) | CC BY 4.0 | [google/fleurs](https://huggingface.co/datasets/google/fleurs) |
-| ISSAI Turkish Speech Corpus | Candidate background speech: 218 hours | MIT | [issai/Turkish_Speech_Corpus](https://huggingface.co/datasets/issai/Turkish_Speech_Corpus) |
+| FLEURS, Turkish (tr_tr), Google | CTC training & evaluation (`Voice Hat A v1.0`) | CC BY 4.0 | [google/fleurs](https://huggingface.co/datasets/google/fleurs) |
+| MediaSpeech, Turkish (tr) | CTC training & out-of-domain evaluation (`Voice Hat A v1.0`) | CC BY 4.0 | [OpenSLR 108](https://www.openslr.org/108/) |
+| ISSAI Turkish Speech Corpus | CTC training & candidate background speech: 218 hours | MIT | [issai/Turkish_Speech_Corpus](https://huggingface.co/datasets/issai/Turkish_Speech_Corpus) |
 
 Common Voice and a subset of ISSAI (59,436 clips) have been used for the CTC
 baseline; MSWC and the Turkish Speech Command Dataset are downloaded locally
