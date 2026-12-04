@@ -143,14 +143,12 @@ class CtcLoss(tf.keras.layers.Layer):
 def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1, dwsep: bool = False):
     """cuDNN-safe residual dilated Conv1D block (standard bottleneck or Depthwise-Separable)."""
     if dwsep:
+        # True single-pointwise Depthwise-Separable residual block with ReLU6 for clean int8 quantization
         y = tf.keras.layers.SeparableConv1D(filters, kernel, padding="same", dilation_rate=dilation, use_bias=False)(x)
         y = tf.keras.layers.BatchNormalization()(y)
-        y = tf.keras.layers.ReLU()(y)
         y = tf.keras.layers.Dropout(drop)(y)
-        y = tf.keras.layers.Conv1D(filters, 1, padding="same", use_bias=False)(y)
-        y = tf.keras.layers.BatchNormalization()(y)
         y = tf.keras.layers.Add()([x, y])
-        return tf.keras.layers.ReLU()(y)
+        return tf.keras.layers.ReLU(6.0)(y)
     mid = filters // 2
     y = tf.keras.layers.Conv1D(mid, 1, padding="same", use_bias=False)(x)
     y = tf.keras.layers.BatchNormalization()(y)
@@ -173,13 +171,14 @@ def build_conv1d_64k(lr: float = 3e-3, filters: int = 56, stride: int = 2, dwsep
     label_len = tf.keras.Input(shape=(1,), dtype="int32", name="label_len")
 
     C = filters
+    act = (lambda: tf.keras.layers.ReLU(6.0)) if dwsep else (lambda: tf.keras.layers.ReLU())
     x = tf.keras.layers.Conv1D(C, 5, strides=2, padding="same", use_bias=False)(features)
     x = tf.keras.layers.BatchNormalization()(x)
-    x = tf.keras.layers.ReLU()(x)
+    x = act()(x)
     if stride == 4:
         x = tf.keras.layers.Conv1D(C, 3, strides=2, padding="same", use_bias=False)(x)
         x = tf.keras.layers.BatchNormalization()(x)
-        x = tf.keras.layers.ReLU()(x)
+        x = act()(x)
 
     dilations = (1, 2, 4, 2, 1) if not dwsep else (1, 2, 4, 4, 2, 1)
     for d in dilations:

@@ -262,6 +262,10 @@ To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model nativel
 | **MediaSpeech TR** (CC BY 4.0) | 1,000 | **34.94%** | 38.21% (`c96_95k`) | Out-of-domain broadcast/media Turkish |
 
 - **Stride ablation:** `stride=4` (`40 ms/frame`) collapses Turkish character CTC (`48.88%` dev CER) because fast Turkish syllables run out of CTC steps; `stride=2` (`20 ms/frame`) stays the default.
+- **Compression & Depthwise-Separable Tiers (`2026-12-04`, true single-pointwise DW-Sep + `ReLU6`, `stride=2`, 95k clips):**
+  - **`DictarisASR-Pico` (`dictaris_pico_c64_int8.tflite`, `84.7 KB` — sub-100 KB Turkish ASR!):** FLEURS `38.70%` FP32 / **`40.52%`** int8, CV `44.06%` / **`45.13%`** int8 (beats legacy BiGRU `v11` `45.6%` at 84.7 KB!), MediaSpeech `44.35%` / `46.25%` int8.
+  - **`DictarisASR-Slim` (`dictaris_slim_c96_int8.tflite`, `133.7 KB`):** FLEURS `32.82%` FP32 / **`35.32%`** int8, CV `38.16%` / `39.49%` int8, MediaSpeech `39.19%` / `41.44%` int8.
+  - **`DictarisASR-Base DW-Sep` (`C=128`, `194.8 KB`):** FLEURS `29.98%` FP32 / `32.29%` int8 (`ReLU6` reduced FP32→int8 gap from `+2.98%` to `+2.31%`, while standard bottleneck `v1.0` `176.8 KB` remains the accuracy champion).
 
 ```python
 from huggingface_hub import hf_hub_download
