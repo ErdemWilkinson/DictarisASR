@@ -19,13 +19,16 @@ firmware) with its own, much larger and partly personal dataset.
 **Status: the command-classifier pipeline and its data contract are
 defined and scripted; recording the actual command dataset and clearing
 the accuracy gate (see below) has not happened yet.** On the open-vocabulary
-Turkish CTC baseline path, **DictarisASR v1.0 (Voice Hat A)** (`176.8 KB` full-int8 1D-Conv
-CTC, `stride=2`, verified on a real **ESP32-P4** at **`630.46 ms` per 4 s audio**,
-`6.34×` real-time, `44.9 KB` arena) is published on
+Turkish CTC baseline path, **DictarisASR v2 Flagship** (`176.9 KB` full-int8
+1D-Conv bottleneck CTC with `ReLU6` + 0-byte Intermediate CTC, `stride=2`,
+same `130,499`-param graph verified on a real **ESP32-P4** at **`630.46 ms`
+per 4 s audio**, `6.34×` real-time, `44.9 KB` arena) is published on
 [Hugging Face](https://huggingface.co/inviolus/DictarisASR) alongside
-the legacy BiGRU `v11` baseline (`45.6%` CER). It scores **`28.74%` FP32 /
-`31.72%` full-int8** greedy CER on FLEURS Turkish test (`34.09%` Common Voice,
-`34.94%` MediaSpeech TR FP32). See [Where the baseline stands](#where-the-baseline-stands).
+`DictarisASR v2 Slim` (`137.4 KB`), `DictarisASR Pico` (`84.7 KB`), and the
+legacy BiGRU `v11` baseline (`45.6%` CER). `v2 Flagship` scores **`28.42%`
+FP32 / `31.03%` full-int8** greedy CER on FLEURS Turkish test (**`33.15%` /
+`34.69%`** Common Voice, **`34.60%` / `37.21%`** MediaSpeech TR). See
+[Where the baseline stands](#where-the-baseline-stands).
 
 ## Two training paths
 
@@ -253,25 +256,23 @@ To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model nativel
 - Arena RAM: **`44.9 KB`**
 - Latency: **`630.46 ms` per 4.0 s audio** (**`6.34×` faster than real-time**; also verified running alongside `VoxHOD-Offshore Nano` + `Flâneur` in a single `312.5 KB` firmware)
 
-**Held-out Turkish Test Benchmarks (Phase-2 Fine-Tune `voice_c96_95k_ft`):**
+**Held-out Turkish Test Benchmarks (`95k` commercial-clean clips, `stride=2`, real-dev-mel full-int8):**
 
-| Benchmark (unseen test) | Clips | FP32 Greedy CER | **Full-Int8 Greedy CER** | Notes |
-|---|---:|---:|---:|---|
-| **FLEURS TR Test** | 743 | **28.74%** | **31.72%** | Passes `≤32%` Go gate (`tr_50k` beam on `c96_95k`: `31.57%` vs `31.79%` greedy) |
-| **Common Voice TR Test** | 1,000 | **34.09%** | 36.35% (`c96_95k`) | −11.5 pts vs legacy `v11` (`45.6%`) |
-| **MediaSpeech TR** (CC BY 4.0) | 1,000 | **34.94%** | 38.21% (`c96_95k`) | Out-of-domain broadcast/media Turkish |
+| Model (published on HF) | Size (int8) | FLEURS FP32 / **Int8** | Common Voice FP32 / **Int8** | MediaSpeech TR FP32 / **Int8** | Notes |
+|---|---:|---:|---:|---:|---|
+| **`DictarisASR v2 Flagship`** (`C=96` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug` cooldown) | **`176.9 KB`** | **`28.42%` / `31.03%`** | **`33.15%` / `34.69%`** | **`34.60%` / `37.21%`** | **New all-time champion** (beats `v1.0` on all 6 metrics with `0 B` overhead) |
+| **`DictarisASR v2 Slim`** (`C=80` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`137.4 KB`** | **`30.82%` / `33.07%`** | **`35.81%` / `37.16%`** | **`37.15%` / `39.71%`** | Beats DW-Sep Slim (`35.32%`) by **−2.25 pts** at ~same size |
+| `DictarisASR v1.0` (`C=96` bottleneck, `ReLU`) | `176.8 KB` | `28.74%` / `31.72%` | `34.09%` / `36.35%` | `34.94%` / `38.21%` | Previous champion (`tr_50k` beam: `31.57%`) |
+| **`DictarisASR Pico`** (`C=64` DW-Sep + `ReLU6`) | **`84.7 KB`** | `38.70%` / **`40.52%`** | `44.06%` / **`45.13%`** | `44.35%` / `46.25%` | **Sub-100 KB Turkish ASR** (beats legacy `v11` BiGRU `45.6%` on CV!) |
 
 - **Stride ablation:** `stride=4` (`40 ms/frame`) collapses Turkish character CTC (`48.88%` dev CER) because fast Turkish syllables run out of CTC steps; `stride=2` (`20 ms/frame`) stays the default.
-- **Compression & Depthwise-Separable Tiers (`2026-12-04`, true single-pointwise DW-Sep + `ReLU6`, `stride=2`, 95k clips):**
-  - **`DictarisASR-Pico` (`dictaris_pico_c64_int8.tflite`, `84.7 KB` — sub-100 KB Turkish ASR!):** FLEURS `38.70%` FP32 / **`40.52%`** int8, CV `44.06%` / **`45.13%`** int8 (beats legacy BiGRU `v11` `45.6%` at 84.7 KB!), MediaSpeech `44.35%` / `46.25%` int8.
-  - **`DictarisASR-Slim` (`dictaris_slim_c96_int8.tflite`, `133.7 KB`):** FLEURS `32.82%` FP32 / **`35.32%`** int8, CV `38.16%` / `39.49%` int8, MediaSpeech `39.19%` / `41.44%` int8.
-  - **`DictarisASR-Base DW-Sep` (`C=128`, `194.8 KB`):** FLEURS `29.98%` FP32 / `32.29%` int8 (`ReLU6` reduced FP32→int8 gap from `+2.98%` to `+2.31%`, while standard bottleneck `v1.0` `176.8 KB` remains the accuracy champion).
+- **Bottleneck vs DW-Sep ablation (`2026-12-04 / 05`):** Standard dilated bottleneck (`dwsep=0`, 16 `ReLU6` activations) consistently beats true single-pointwise DW-Sep (`dwsep=1`, 7 `ReLU6` activations) by `~2.2` CER pts at equal KB budget (`C=80` `137.4 KB` `33.07%` vs `C=96` DW-Sep `133.7 KB` `35.32%`), while adding `ReLU6` + training-only `0-byte InterCTC (0.3)` + `--no-aug` low-LR cooldown improves both FP32 and full-int8 across every test set.
 
 ```python
 from huggingface_hub import hf_hub_download
 
 cfg = hf_hub_download("inviolus/DictarisASR", "config.json")
-model = hf_hub_download("inviolus/DictarisASR", "voice_c96_95k_ft_int8.tflite")
+model = hf_hub_download("inviolus/DictarisASR", "dictaris_v2_flagship_c96_int8.tflite")
 ```
 
 ### Roadmap

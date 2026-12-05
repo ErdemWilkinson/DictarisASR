@@ -96,8 +96,8 @@ def spec_augment(x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 class CachedSequence(tf.keras.utils.Sequence):
-    def __init__(self, items, batch_size: int, train: bool, seed: int = 0, stride: int = 2):
-        self.items, self.batch_size, self.train, self.stride = items, batch_size, train, stride
+    def __init__(self, items, batch_size: int, train: bool, seed: int = 0, stride: int = 2, augment: bool = True):
+        self.items, self.batch_size, self.train, self.stride, self.augment = items, batch_size, train, stride, augment
         self.rng = np.random.default_rng(seed)
         self.indices = np.arange(len(items))
         self.on_epoch_end()
@@ -117,7 +117,7 @@ class CachedSequence(tf.keras.utils.Sequence):
 
     def __getitem__(self, idx: int):
         sel = [self.items[i] for i in self.indices[idx * self.batch_size:(idx + 1) * self.batch_size]]
-        mels = [spec_augment(m.astype(np.float32), self.rng) if self.train else m.astype(np.float32) for m, _, _ in sel]
+        mels = [spec_augment(m.astype(np.float32), self.rng) if (self.train and self.augment) else m.astype(np.float32) for m, _, _ in sel]
         labs = [l for _, l, _ in sel]
         max_t = ((max(m.shape[0] for m in mels) + 31) // 32) * 32
         max_l = max(len(l) for l in labs)
@@ -134,44 +134,54 @@ class CachedSequence(tf.keras.utils.Sequence):
 
 
 class CtcLoss(tf.keras.layers.Layer):
+    def __init__(self, weight: float = 1.0, **kwargs):
+        super().__init__(**kwargs)
+        self.weight = float(weight)
+
+    def get_config(self):
+        cfg = super().get_config()
+        cfg["weight"] = self.weight
+        return cfg
+
     def call(self, inputs):
         labels, logits, input_len, label_len = inputs
-        self.add_loss(tf.keras.backend.ctc_batch_cost(labels, logits, input_len, label_len))
+        self.add_loss(self.weight * tf.keras.backend.ctc_batch_cost(labels, logits, input_len, label_len))
         return logits
 
 
-def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1, dwsep: bool = False):
+def conv_block(x, filters: int, kernel: int, dilation: int, drop: float = 0.1, dwsep: bool = False, relu6: bool = False):
     """cuDNN-safe residual dilated Conv1D block (standard bottleneck or Depthwise-Separable)."""
+    act = (lambda: tf.keras.layers.ReLU(6.0)) if (relu6 or dwsep) else (lambda: tf.keras.layers.ReLU())
     if dwsep:
         # True single-pointwise Depthwise-Separable residual block with ReLU6 for clean int8 quantization
         y = tf.keras.layers.SeparableConv1D(filters, kernel, padding="same", dilation_rate=dilation, use_bias=False)(x)
         y = tf.keras.layers.BatchNormalization()(y)
         y = tf.keras.layers.Dropout(drop)(y)
         y = tf.keras.layers.Add()([x, y])
-        return tf.keras.layers.ReLU(6.0)(y)
+        return act()(y)
     mid = filters // 2
     y = tf.keras.layers.Conv1D(mid, 1, padding="same", use_bias=False)(x)
     y = tf.keras.layers.BatchNormalization()(y)
-    y = tf.keras.layers.ReLU()(y)
+    y = act()(y)
     y = tf.keras.layers.Conv1D(mid, kernel, padding="same", dilation_rate=dilation, use_bias=False)(y)
     y = tf.keras.layers.BatchNormalization()(y)
-    y = tf.keras.layers.ReLU()(y)
+    y = act()(y)
     y = tf.keras.layers.Dropout(drop)(y)
     y = tf.keras.layers.Conv1D(filters, 1, padding="same", use_bias=False)(y)
     y = tf.keras.layers.BatchNormalization()(y)
     y = tf.keras.layers.Add()([x, y])
-    return tf.keras.layers.ReLU()(y)
+    return act()(y)
 
 
-def build_conv1d_64k(lr: float = 3e-3, filters: int = 56, stride: int = 2, dwsep: bool = False) -> tuple[tf.keras.Model, tf.keras.Model]:
-    """Dilated Conv1D Turkish CTC model (supports stride 2/4 and Depthwise-Separable blocks)."""
+def build_conv1d_64k(lr: float = 3e-3, filters: int = 56, stride: int = 2, dwsep: bool = False, relu6: bool = False, inter_ctc: float = 0.0) -> tuple[tf.keras.Model, tf.keras.Model]:
+    """Dilated Conv1D Turkish CTC model (supports stride 2/4, DW-Sep, ReLU6, and 0-byte InterCTC)."""
     features = tf.keras.Input(shape=(None, N_MELS), name="features")
     labels = tf.keras.Input(shape=(None,), dtype="int32", name="labels")
     input_len = tf.keras.Input(shape=(1,), dtype="int32", name="input_len")
     label_len = tf.keras.Input(shape=(1,), dtype="int32", name="label_len")
 
     C = filters
-    act = (lambda: tf.keras.layers.ReLU(6.0)) if dwsep else (lambda: tf.keras.layers.ReLU())
+    act = (lambda: tf.keras.layers.ReLU(6.0)) if (relu6 or dwsep) else (lambda: tf.keras.layers.ReLU())
     x = tf.keras.layers.Conv1D(C, 5, strides=2, padding="same", use_bias=False)(features)
     x = tf.keras.layers.BatchNormalization()(x)
     x = act()(x)
@@ -181,12 +191,18 @@ def build_conv1d_64k(lr: float = 3e-3, filters: int = 56, stride: int = 2, dwsep
         x = act()(x)
 
     dilations = (1, 2, 4, 2, 1) if not dwsep else (1, 2, 4, 4, 2, 1)
-    for d in dilations:
-        x = conv_block(x, C, kernel=5, dilation=d, drop=0.1, dwsep=dwsep)
+    inter_out = None
+    for idx, d in enumerate(dilations):
+        x = conv_block(x, C, kernel=5, dilation=d, drop=0.1, dwsep=dwsep, relu6=relu6)
+        if inter_ctc > 0.0 and idx == 2:
+            mid_logits = tf.keras.layers.Dense(len(ALPHABET) + 1, activation="softmax", name="inter_characters")(x)
+            inter_out = CtcLoss(weight=inter_ctc, name="inter_ctc")([labels, mid_logits, input_len, label_len])
 
     x = tf.keras.layers.Dropout(0.15)(x)
     logits = tf.keras.layers.Dense(len(ALPHABET) + 1, activation="softmax", name="characters")(x)
-    training = tf.keras.Model([features, labels, input_len, label_len], CtcLoss()([labels, logits, input_len, label_len]))
+    main_out = CtcLoss(weight=1.0, name="main_ctc")([labels, logits, input_len, label_len])
+    outs = [main_out, inter_out] if inter_out is not None else main_out
+    training = tf.keras.Model([features, labels, input_len, label_len], outs)
     inference = tf.keras.Model(features, logits)
     training.compile(optimizer=tf.keras.optimizers.Adam(lr, clipnorm=5.0))
     return training, inference
@@ -265,6 +281,10 @@ def main() -> None:
     ap.add_argument("--filters", type=int, default=56)
     ap.add_argument("--stride", type=int, default=2, choices=[2, 4])
     ap.add_argument("--dwsep", type=int, default=0)
+    ap.add_argument("--relu6", type=int, default=0)
+    ap.add_argument("--inter-ctc", type=float, default=0.0)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--no-aug", action="store_true")
     ap.add_argument("--init", type=Path, default=None, help="warm-start weights (.keras)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--cache", type=Path, default=None)
@@ -300,17 +320,21 @@ def main() -> None:
         dev_items = [it for it in dev_items if _ctc_ok(it)]
         print(f"CTC stride={args.stride} filter: train {n0}->{len(train_items)}, dev {d0}->{len(dev_items)}", flush=True)
 
-    training, inference = build_conv1d_64k(args.lr, filters=args.filters, stride=args.stride, dwsep=bool(args.dwsep))
+    tf.keras.utils.set_random_seed(args.seed)
+    training, inference = build_conv1d_64k(
+        args.lr, filters=args.filters, stride=args.stride,
+        dwsep=bool(args.dwsep), relu6=bool(args.relu6), inter_ctc=args.inter_ctc,
+    )
     if args.init and args.init.is_file():
         training.load_weights(str(args.init))
         print(f"Warm-started from {args.init}", flush=True)
-    print(f"Conv1D (C={args.filters}, stride={args.stride}, dwsep={args.dwsep}) ASR params: {inference.count_params():,}", flush=True)
+    print(f"Conv1D (C={args.filters}, stride={args.stride}, dwsep={args.dwsep}, relu6={args.relu6}, inter_ctc={args.inter_ctc}) ASR params: {inference.count_params():,}", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
     ckpt = args.out / "best_training.keras"
     hist = training.fit(
-        CachedSequence(train_items, args.batch, train=True, seed=1, stride=args.stride),
-        validation_data=CachedSequence(dev_items, args.batch, train=False, stride=args.stride),
-        epochs=200,
+        CachedSequence(train_items, args.batch, train=True, seed=args.seed, stride=args.stride, augment=not args.no_aug),
+        validation_data=CachedSequence(dev_items, args.batch, train=False, stride=args.stride, augment=False),
+        epochs=1000,
         callbacks=[
             TimeCosine(args.lr, args.minutes),
             tf.keras.callbacks.ModelCheckpoint(str(ckpt), monitor="val_loss", save_best_only=True),
