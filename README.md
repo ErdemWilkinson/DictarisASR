@@ -19,16 +19,17 @@ firmware) with its own, much larger and partly personal dataset.
 **Status: the command-classifier pipeline and its data contract are
 defined and scripted; recording the actual command dataset and clearing
 the accuracy gate (see below) has not happened yet.** On the open-vocabulary
-Turkish CTC baseline path, **DictarisASR v2 Flagship** (`176.9 KB` full-int8
-1D-Conv bottleneck CTC with `ReLU6` + 0-byte Intermediate CTC, `stride=2`,
-same `130,499`-param graph verified on a real **ESP32-P4** at **`630.46 ms`
-per 4 s audio**, `6.34×` real-time, `44.9 KB` arena) is published on
-[Hugging Face](https://huggingface.co/inviolus/DictarisASR) alongside
-`DictarisASR v2 Slim` (`137.4 KB`), `DictarisASR Pico` (`84.7 KB`), and the
-legacy BiGRU `v11` baseline (`45.6%` CER). `v2 Flagship` scores **`28.42%`
-FP32 / `31.03%` full-int8** greedy CER on FLEURS Turkish test (**`33.15%` /
-`34.69%`** Common Voice, **`34.60%` / `37.21%`** MediaSpeech TR). See
-[Where the baseline stands](#where-the-baseline-stands).
+Turkish CTC baseline path, **DictarisASR v2.5** (5-tier Pareto family from
+**`84.7 KB` Pico** up to **`272.6 KB` Large**, 1D-Conv bottleneck CTC with
+`ReLU6` + 0-byte Intermediate CTC, `stride=2`, `176.9 KB` Flagship verified on
+a real **ESP32-P4** at **`630.46 ms` per 4 s audio**, `6.34×` real-time,
+`44.9 KB` arena) is published on
+[Hugging Face](https://huggingface.co/inviolus/DictarisASR) alongside the
+legacy BiGRU `v11` baseline (`45.6%` CER). **`v2.5 Large` (`272.6 KB`)** breaks
+under 25% FP32 / 28% full-int8 on FLEURS Turkish test (**`24.52%` FP32 /
+`27.76%` full-int8**, **`29.58%` / `31.68%`** Common Voice, **`30.68%` /
+`33.85%`** MediaSpeech TR); **`v2.5 Mid` (`221.9 KB`)** hits **`27.05%` /
+`29.69%`** full-int8. See [Where the baseline stands](#where-the-baseline-stands).
 
 ## Two training paths
 
@@ -260,8 +261,10 @@ To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model nativel
 
 | Model (published on HF) | Size (int8) | FLEURS FP32 / **Int8** | Common Voice FP32 / **Int8** | MediaSpeech TR FP32 / **Int8** | Notes |
 |---|---:|---:|---:|---:|---|
-| **`DictarisASR v2 Flagship`** (`C=96` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug` cooldown) | **`176.9 KB`** | **`28.42%` / `31.03%`** | **`33.15%` / `34.69%`** | **`34.60%` / `37.21%`** | **New all-time champion** (beats `v1.0` on all 6 metrics with `0 B` overhead) |
-| **`DictarisASR v2 Slim`** (`C=80` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`137.4 KB`** | **`30.82%` / `33.07%`** | **`35.81%` / `37.16%`** | **`37.15%` / `39.71%`** | Beats DW-Sep Slim (`35.32%`) by **−2.25 pts** at ~same size |
+| **`DictarisASR v2.5 Large`** (`C=128` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug`) | **`272.6 KB`** | **`24.52%` / `27.76%`** | **`29.58%` / `31.68%`** | **`30.68%` / `33.85%`** | **New all-time champion** (sub-25% FP32 / sub-28% full-int8!) |
+| **`DictarisASR v2.5 Mid`** (`C=112` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`221.9 KB`** | **`27.05%` / `29.69%`** | **`31.98%` / `33.44%`** | **`33.00%` / `35.82%`** | Sub-30% full-int8 at `221.9 KB` |
+| **`DictarisASR v2 Flagship`** (`C=96` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug`) | **`176.9 KB`** | `28.42%` / `31.03%` | `33.15%` / `34.69%` | `34.60%` / `37.21%` | ESP32-P4 verified (`630.5 ms / 4 s`, `44.9 KB` arena) |
+| **`DictarisASR v2 Slim`** (`C=80` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`137.4 KB`** | `30.82%` / `33.07%` | `35.81%` / `37.16%` | `37.15%` / `39.71%` | Beats DW-Sep Slim (`35.32%`) by **−2.25 pts** at ~same size |
 | `DictarisASR v1.0` (`C=96` bottleneck, `ReLU`) | `176.8 KB` | `28.74%` / `31.72%` | `34.09%` / `36.35%` | `34.94%` / `38.21%` | Previous champion (`tr_50k` beam: `31.57%`) |
 | **`DictarisASR Pico`** (`C=64` DW-Sep + `ReLU6`) | **`84.7 KB`** | `38.70%` / **`40.52%`** | `44.06%` / **`45.13%`** | `44.35%` / `46.25%` | **Sub-100 KB Turkish ASR** (beats legacy `v11` BiGRU `45.6%` on CV!) |
 
@@ -272,7 +275,7 @@ To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model nativel
 from huggingface_hub import hf_hub_download
 
 cfg = hf_hub_download("inviolus/DictarisASR", "config.json")
-model = hf_hub_download("inviolus/DictarisASR", "dictaris_v2_flagship_c96_int8.tflite")
+model = hf_hub_download("inviolus/DictarisASR", "dictaris_v25_large_c128_int8.tflite")
 ```
 
 ### Roadmap
