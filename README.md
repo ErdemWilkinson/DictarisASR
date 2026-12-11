@@ -18,18 +18,21 @@ firmware) with its own, much larger and partly personal dataset.
 
 **Status: the command-classifier pipeline and its data contract are
 defined and scripted; recording the actual command dataset and clearing
-the accuracy gate (see below) has not happened yet.** On the open-vocabulary
-Turkish CTC baseline path, **DictarisASR v2.5** (5-tier Pareto family from
-**`84.7 KB` Pico** up to **`272.6 KB` Large**, 1D-Conv bottleneck CTC with
-`ReLU6` + 0-byte Intermediate CTC, `stride=2`, `176.9 KB` Flagship verified on
-a real **ESP32-P4** at **`630.46 ms` per 4 s audio**, `6.34×` real-time,
-`44.9 KB` arena) is published on
-[Hugging Face](https://huggingface.co/inviolus/DictarisASR) alongside the
-legacy BiGRU `v11` baseline (`45.6%` CER). **`v2.5 Large` (`272.6 KB`)** breaks
-under 25% FP32 / 28% full-int8 on FLEURS Turkish test (**`24.52%` FP32 /
-`27.76%` full-int8**, **`29.58%` / `31.68%`** Common Voice, **`30.68%` /
-`33.85%`** MediaSpeech TR); **`v2.5 Mid` (`221.9 KB`)** hits **`27.05%` /
-`29.69%`** full-int8. See [Where the baseline stands](#where-the-baseline-stands).
+the accuracy gate (see below) has not happened yet.**
+
+The open-vocabulary Turkish CTC baseline has moved further. DictarisASR v2.5 is a family of
+five 1D-conv CTC models from 84.7 KB (Pico) to 272.6 KB (Large), with a bottleneck block,
+`ReLU6`, an intermediate CTC loss that adds no bytes to the exported file, and `stride=2`.
+They are on [Hugging Face](https://huggingface.co/inviolus/DictarisASR) next to the older
+BiGRU v11 baseline (45.6% CER).
+
+- v2.5 Large (272.6 KB): 24.52% CER in float and 27.76% full-int8 on the FLEURS Turkish
+  test set; 29.58% / 31.68% on Common Voice; 30.68% / 33.85% on MediaSpeech TR.
+- v2.5 Mid (221.9 KB): 29.69% full-int8 on FLEURS.
+- v2 Flagship (176.9 KB) runs on a real ESP32-P4 in 630.46 ms per 4 s of audio (6.34 times
+  faster than real time) with a 44.9 KB arena.
+
+See [Where the baseline stands](#where-the-baseline-stands).
 
 ## Two training paths
 
@@ -230,8 +233,8 @@ model as a teacher. A double-width run needed 143 minutes for one epoch on
 the CPU next to two other trainings and was stopped; nothing from it is
 published.
 
-**2026-11-17:** the owner asked to prune the model anyway and train it on a new
-dataset, as a measured experiment. `scripts/prune_asr.py` keeps the 75% most important
+**2026-11-17:** the model was pruned anyway and trained on a new dataset, as a
+measured experiment. `scripts/prune_asr.py` keeps the 75% most important
 conv filters, GRU units and dense units by L1 weight (63,955 → 38,375 parameters,
 40% fewer). It was trained for 3 epochs (about 4 CPU hours) on v11's data plus
 [FLEURS](https://huggingface.co/datasets/google/fleurs) Turkish (CC BY 4.0, 2,526 training
@@ -248,28 +251,40 @@ improving (validation loss 59.7 → 57.9 → 57.5), but epochs slowed from 36 to
 the shared CPU. Not published; v11 stays the baseline. The gap is smallest on FLEURS (3.7
 points against 4.6 and 5.6), a small sign that the new data helped there.
 
-#### DictarisASR v1.0 (Voice Hat A) — TFLite-Micro Conv1D CTC, ESP32-P4 Verified (2026-12-02 / 03)
+#### DictarisASR v1.0 (Voice Hat A): Conv1D CTC for TFLite Micro, checked on the ESP32-P4 (2026-12-02 / 03)
 
-To move past the BiGRU `v11` bottleneck (`45.6%` CER) and make the model natively runnable on TFLite Micro without recurrent state ops, `scripts/train_asr_conv1d_gpu.py` trains a pure 1D-Conv + depthwise-separable Conv CTC network (`C=96`, `stride=2`, `176.8 KB` full-int8, calibrated on real dev log-mel frames) on **95,000 commercial-clean Turkish clips** (Common Voice CC0 + ISSAI MIT + FLEURS CC BY 4.0 + MediaSpeech TR CC BY 4.0).
+The BiGRU v11 was stuck at 45.6% CER and needs recurrent ops that TFLite Micro does not run well. `scripts/train_asr_conv1d_gpu.py` trains a CTC network made only of 1D convolutions and depthwise-separable convolutions instead (`C=96`, `stride=2`, 176.8 KB full-int8, calibrated on real log-mel frames from the dev set). It is trained on 95,000 Turkish clips whose licences allow commercial use: Common Voice (CC0), ISSAI (MIT), FLEURS (CC BY 4.0) and MediaSpeech TR (CC BY 4.0).
 
-**Real ESP32-P4 (`rev v1.3`, 360 MHz, ESP-IDF 5.3.5 + `esp-tflite-micro` 1.4.2):**
-- File size: **`176.8 KB`** (`voice_c96_95k_ft_int8.tflite`)
-- Arena RAM: **`44.9 KB`**
-- Latency: **`630.46 ms` per 4.0 s audio** (**`6.34×` faster than real-time**; also verified running alongside `VoxHOD-Offshore Nano` + `Flâneur` in a single `312.5 KB` firmware)
+On a real ESP32-P4 (rev v1.3, 360 MHz, ESP-IDF 5.3.5, `esp-tflite-micro` 1.4.2):
 
-**Held-out Turkish Test Benchmarks (`95k` commercial-clean clips, `stride=2`, real-dev-mel full-int8):**
+- File: 176.8 KB (`voice_c96_95k_ft_int8.tflite`)
+- Arena: 44.9 KB
+- Latency: 630.46 ms per 4.0 s of audio, 6.34 times faster than real time. It also runs
+  next to VoxHOD-Offshore nano and Flâneur in one firmware of 312.5 KB.
 
-| Model (published on HF) | Size (int8) | FLEURS FP32 / **Int8** | Common Voice FP32 / **Int8** | MediaSpeech TR FP32 / **Int8** | Notes |
+CER on the held-out test sets (trained on the 95k clips, `stride=2`, full-int8 calibrated on
+real dev log-mels):
+
+| Model (on HF) | Size (int8) | FLEURS float / int8 | Common Voice float / int8 | MediaSpeech TR float / int8 | Notes |
 |---|---:|---:|---:|---:|---|
-| **`DictarisASR v2.5 Large`** (`C=128` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug`) | **`272.6 KB`** | **`24.52%` / `27.76%`** | **`29.58%` / `31.68%`** | **`30.68%` / `33.85%`** | **New all-time champion** (sub-25% FP32 / sub-28% full-int8!) |
-| **`DictarisASR v2.5 Mid`** (`C=112` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`221.9 KB`** | **`27.05%` / `29.69%`** | **`31.98%` / `33.44%`** | **`33.00%` / `35.82%`** | Sub-30% full-int8 at `221.9 KB` |
-| **`DictarisASR v2 Flagship`** (`C=96` bottleneck, `ReLU6` + `0-byte InterCTC 0.3` + `--no-aug`) | **`176.9 KB`** | `28.42%` / `31.03%` | `33.15%` / `34.69%` | `34.60%` / `37.21%` | ESP32-P4 verified (`630.5 ms / 4 s`, `44.9 KB` arena) |
-| **`DictarisASR v2 Slim`** (`C=80` bottleneck, `ReLU6` + `0-byte InterCTC 0.3`) | **`137.4 KB`** | `30.82%` / `33.07%` | `35.81%` / `37.16%` | `37.15%` / `39.71%` | Beats DW-Sep Slim (`35.32%`) by **−2.25 pts** at ~same size |
-| `DictarisASR v1.0` (`C=96` bottleneck, `ReLU`) | `176.8 KB` | `28.74%` / `31.72%` | `34.09%` / `36.35%` | `34.94%` / `38.21%` | Previous champion (`tr_50k` beam: `31.57%`) |
-| **`DictarisASR Pico`** (`C=64` DW-Sep + `ReLU6`) | **`84.7 KB`** | `38.70%` / **`40.52%`** | `44.06%` / **`45.13%`** | `44.35%` / `46.25%` | **Sub-100 KB Turkish ASR** (beats legacy `v11` BiGRU `45.6%` on CV!) |
+| v2.5 Large (`C=128` bottleneck, `ReLU6`, InterCTC 0.3, `--no-aug`) | 272.6 KB | 24.52% / 27.76% | 29.58% / 31.68% | 30.68% / 33.85% | lowest CER so far |
+| v2.5 Mid (`C=112` bottleneck, `ReLU6`, InterCTC 0.3) | 221.9 KB | 27.05% / 29.69% | 31.98% / 33.44% | 33.00% / 35.82% | |
+| v2 Flagship (`C=96` bottleneck, `ReLU6`, InterCTC 0.3, `--no-aug`) | 176.9 KB | 28.42% / 31.03% | 33.15% / 34.69% | 34.60% / 37.21% | measured on the ESP32-P4 (630.5 ms per 4 s, 44.9 KB arena) |
+| v2 Slim (`C=80` bottleneck, `ReLU6`, InterCTC 0.3) | 137.4 KB | 30.82% / 33.07% | 35.81% / 37.16% | 37.15% / 39.71% | 2.25 points better than the depthwise-separable model of about the same size (35.32%) |
+| v1.0 (`C=96` bottleneck, `ReLU`) | 176.8 KB | 28.74% / 31.72% | 34.09% / 36.35% | 34.94% / 38.21% | 31.57% on FLEURS with a `tr_50k` beam search |
+| Pico (`C=64` depthwise-separable, `ReLU6`) | 84.7 KB | 38.70% / 40.52% | 44.06% / 45.13% | 44.35% / 46.25% | under 100 KB; slightly below v11's 45.6% on Common Voice |
 
-- **Stride ablation:** `stride=4` (`40 ms/frame`) collapses Turkish character CTC (`48.88%` dev CER) because fast Turkish syllables run out of CTC steps; `stride=2` (`20 ms/frame`) stays the default.
-- **Bottleneck vs DW-Sep ablation (`2026-12-04 / 05`):** Standard dilated bottleneck (`dwsep=0`, 16 `ReLU6` activations) consistently beats true single-pointwise DW-Sep (`dwsep=1`, 7 `ReLU6` activations) by `~2.2` CER pts at equal KB budget (`C=80` `137.4 KB` `33.07%` vs `C=96` DW-Sep `133.7 KB` `35.32%`), while adding `ReLU6` + training-only `0-byte InterCTC (0.3)` + `--no-aug` low-LR cooldown improves both FP32 and full-int8 across every test set.
+InterCTC adds a CTC loss on an intermediate layer during training only, so the exported file
+does not grow. `--no-aug` is a final low-learning-rate phase without augmentation.
+
+- **Stride:** at `stride=4` (40 ms per frame) dev CER collapses to 48.88%, because fast
+  Turkish syllables leave too few CTC steps per character. `stride=2` (20 ms per frame) stays
+  the default.
+- **Bottleneck against depthwise-separable (2026-12-04 / 05):** at the same size, the dilated
+  bottleneck block (`dwsep=0`, 16 `ReLU6` activations) is about 2.2 CER points better than a
+  single-pointwise depthwise-separable block (`dwsep=1`, 7 activations): `C=80` at 137.4 KB
+  gives 33.07%, `C=96` depthwise-separable at 133.7 KB gives 35.32%. Adding `ReLU6`, InterCTC
+  and the `--no-aug` phase improved both float and full-int8 CER on every test set.
 
 ```python
 from huggingface_hub import hf_hub_download
@@ -290,7 +305,7 @@ teacher for a small one.
 
 | Step | Why | Gate | Status |
 |---|---|---|---|
-| Move CTC baseline to GPU (WSL2) & TFLite-Micro Conv1D | v11 BiGRU was underfitting and too slow on CPU | CER below 40% on test sets, real MCU verification | **done 2026-12-03:** DictarisASR v1.0 (`176.8 KB` full-int8, `630.5 ms / 4 s` on ESP32-P4) reaches **28.74% FP32 / 31.72% int8** on FLEURS TR and **34.09%** FP32 on Common Voice |
+| Move the CTC baseline to the GPU (WSL2) and to a Conv1D model for TFLite Micro | v11 BiGRU was underfitting and too slow on CPU | CER below 40% on test sets, real MCU verification | **done 2026-12-03:** DictarisASR v1.0 (`176.8 KB` full-int8, `630.5 ms / 4 s` on ESP32-P4) reaches 28.74% float / 31.72% int8 on FLEURS TR and 34.09% float on Common Voice |
 | Train a wider teacher, distill into a tiny student | Push full-int8 FLEURS CER below 25% | Student beats `c96_95k_ft` at ≤180 KB | planned |
 | Record the command dataset and train the command classifier | That model, not this baseline, is the deployment target | The acceptance threshold below | open |
 
