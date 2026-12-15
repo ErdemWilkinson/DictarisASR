@@ -276,7 +276,9 @@ real dev log-mels):
 
 | Model (on HF) | Size (int8) | FLEURS float / int8 | Common Voice float / int8 | MediaSpeech TR float / int8 | Notes |
 |---|---:|---:|---:|---:|---|
-| v2.5 Large (`C=128` bottleneck, `ReLU6`, InterCTC 0.3, `--no-aug`) | 272.6 KB | 24.52% / 27.76% | 29.58% / 31.68% | 30.68% / 33.85% | lowest CER so far |
+| **`v2.5 Large QAT`** (`C=128`, `scripts/qat_asr.py` `Conv1D→Conv2D` native QAT) | **`261.1 KB`** | `24.52%` / **`26.06%`** | `29.58%` / **`30.05%`** | `30.68%` / **`32.29%`** | **New all-time full-int8 champion** (−1.56 to −1.70 CER pts & −11.5 KB vs PTQ!) |
+| **`v2 Flagship c96 QAT`** (`C=96`, `scripts/qat_asr.py` native QAT) | **`165.3 KB`** | `28.42%` / **`29.75%`** | `33.15%` / **`33.42%`** | `34.60%` / **`35.96%`** | **Sub-30% FLEURS full-int8 at 165.3 KB** (−1.25 to −1.28 CER pts vs PTQ!) |
+| v2.5 Large (`C=128` bottleneck, `ReLU6`, InterCTC 0.3, `--no-aug`, PTQ) | 272.6 KB | 24.52% / 27.76% | 29.58% / 31.68% | 30.68% / 33.85% | previous PTQ champion (kept) |
 | v2.5 Mid (`C=112` bottleneck, `ReLU6`, InterCTC 0.3) | 221.9 KB | 27.05% / 29.69% | 31.98% / 33.44% | 33.00% / 35.82% | |
 | v2 Flagship (`C=96` bottleneck, `ReLU6`, InterCTC 0.3, `--no-aug`) | 176.9 KB | 28.42% / 31.03% | 33.15% / 34.69% | 34.60% / 37.21% | measured on the ESP32-P4 (630.5 ms per 4 s, 44.9 KB arena) |
 | v2 Slim (`C=80` bottleneck, `ReLU6`, InterCTC 0.3) | 137.4 KB | 30.82% / 33.07% | 35.81% / 37.16% | 37.15% / 39.71% | 2.25 points better than the depthwise-separable model of about the same size (35.32%) |
