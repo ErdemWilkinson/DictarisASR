@@ -262,14 +262,16 @@ On a real ESP32-P4 (rev v1.3, 360 MHz, ESP-IDF 5.3.5, `esp-tflite-micro` 1.4.2):
 - Latency: 630.46 ms per 4.0 s of audio, 6.34 times faster than real time. It also runs
   next to VoxHOD-Offshore nano and Flâneur in one firmware of 312.5 KB.
 
-On a real **ESP32-C6** (rev v0.2, 160 MHz single-core RISC-V, zero PSRAM, XIP Flash weights, `-O3`, boot free SRAM 449.5 KB, measured 2026-12-14):
+On a real **ESP32-C6** (rev v0.2, 160 MHz single-core RISC-V, zero PSRAM, XIP Flash weights, `-O3`, boot free SRAM 449.5 KB, measured 2026-12-14 / 15):
 
-| Model (4.0 s audio window, full-int8) | Flash Size | Arena (Internal SRAM) | Free SRAM Left | **C6 Mean Latency** | Min / P50 / P95 / Max (Std) | **Real-Time Speed** |
-|---|---:|---:|---:|---:|---|---:|
-| **`DictarisASR c56`** (Pico/Small) | **88.8 KB** (`90,944 B`) | **25.0 KB** (`25,596 B`) | **413.6 KB** | **908.11 ms** | `908.10 / 908.11 / 908.13 / 908.13 ms` (`±0.01`) | **4.40× real-time** (`1.10 Hz`) |
-| **`DictarisASR c96`** (Flagship) | **177.6 KB** (`181,856 B`) | **40.2 KB** (`41,116 B`) | **398.4 KB** | **2,482.50 ms** | `2482.49 / 2482.51 / 2482.52 / 2482.53 ms` (`±0.01`) | **1.61× real-time** (`0.40 Hz`) |
+| Model (full-int8) | Audio Window | Flash Size | Arena (Internal SRAM) | Free SRAM Left | **C6 Mean Latency** | **Real-Time Speed** |
+|---|---|---:|---:|---:|---:|---:|
+| **`DictarisASR c56`** (Pico/Small, PTQ) | 4.0 s (`200 f`) | **88.8 KB** (`90,944 B`) | **25.0 KB** (`25,596 B`) | **413.6 KB** | **908.11 ms** (`±0.01`) | **4.40× real-time** |
+| **`DictarisASR c96`** (Flagship, PTQ) | 4.0 s (`200 f`) | **177.6 KB** (`181,856 B`) | **40.2 KB** (`41,116 B`) | **398.4 KB** | **2,482.50 ms** (`±0.01`) | **1.61× real-time** |
+| **`DictarisASR v2 c96 QAT`** (Native QAT) | 8.0 s (`400 f`) | **165.3 KB** (`169,240 B`) | **68.4 KB** | **370.4 KB** | **5,051.28 ms** | **1.58× real-time** |
+| **`DictarisASR v2.5 Large QAT`** (Native QAT) | 8.0 s (`400 f`) | **261.1 KB** (`267,384 B`) | **89.9 KB** | **348.9 KB** | **8,777.84 ms** | **0.91× real-time** |
 
-Both models run **faster than real-time on a PSRAM-less ESP32-C6** with `~400 KB` of internal SRAM left free and `~10 µs` timing jitter.
+`v2 c96 QAT` runs **1.58× faster than real-time on a PSRAM-less ESP32-C6** (`8.0 s` window, `370.4 KB` SRAM free), while `v2.5 Large QAT` runs at `0.91×` real-time on C6 (best suited to ESP32-P4 or offline batching).
 
 CER on the held-out test sets (trained on the 95k clips, `stride=2`, full-int8 calibrated on
 real dev log-mels):
