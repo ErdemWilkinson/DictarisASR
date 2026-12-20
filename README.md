@@ -271,7 +271,17 @@ On a real **ESP32-C6** (rev v0.2, 160 MHz single-core RISC-V, zero PSRAM, XIP Fl
 | **`DictarisASR v2 c96 QAT`** (Native QAT) | 8.0 s (`400 f`) | **165.3 KB** (`169,240 B`) | **68.4 KB** | **370.4 KB** | **5,051.28 ms** | **1.58× real-time** |
 | **`DictarisASR v2.5 Large QAT`** (Native QAT) | 8.0 s (`400 f`) | **261.1 KB** (`267,384 B`) | **89.9 KB** | **348.9 KB** | **8,777.84 ms** | **0.91× real-time** |
 
-`v2 c96 QAT` runs **1.58× faster than real-time on a PSRAM-less ESP32-C6** (`8.0 s` window, `370.4 KB` SRAM free), while `v2.5 Large QAT` runs at `0.91×` real-time on C6 (best suited to ESP32-P4 or offline batching).
+`v2 c96 QAT` runs **1.58× faster than real-time on a PSRAM-less ESP32-C6** (`8.0 s` window, `370.4 KB` SRAM free), while `v2.5 Large QAT` runs at `0.91×` real-time on C6 (best suited to ESP32-P4 or ESP32-S3).
+
+On a real **ESP32-S3** (rev v0.2, 240 MHz Xtensa LX7, PIE SIMD, 2 MB Quad PSRAM, `-O3`, measured 2026-12-20):
+
+| Model (full-int8) | Audio Window | Flash Size | Arena (PSRAM) | **S3 Mean Latency** | **Real-Time Speed** | Speedup vs C6 |
+|---|---|---:|---:|---:|---:|---:|
+| **`DictarisASR c56`** (Pico/Small, PTQ) | 4.0 s (`200 f`) | **88.8 KB** (`90,944 B`) | **41.5 KB** (`42,524 B`) | **544.39 ms** | **7.35× real-time** | **1.67×** |
+| **`DictarisASR v2 c96 QAT`** (Native QAT) | 8.0 s (`400 f`) | **165.3 KB** (`169,304 B`) | **89.7 KB** (`91,852 B`) | **3,097.07 ms** | **2.58× real-time** | **1.63×** |
+| **`DictarisASR v2.5 Large QAT`** (Native QAT) | 8.0 s (`400 f`) | **261.1 KB** (`267,320 B`) | **123.3 KB** (`126,220 B`) | **5,498.13 ms** | **1.46× real-time** | **1.60×** |
+
+All three DictarisASR models — including the **261.1 KB `v2.5 Large QAT` champion** (`1.46×` RT) — run **faster than real-time on ESP32-S3**.
 
 CER on the held-out test sets (trained on the 95k clips, `stride=2`, full-int8 calibrated on
 real dev log-mels):
