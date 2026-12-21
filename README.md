@@ -283,6 +283,8 @@ On a real **ESP32-S3** (rev v0.2, 240 MHz Xtensa LX7, PIE SIMD, 2 MB Quad PSRAM,
 
 All three DictarisASR models — including the **261.1 KB `v2.5 Large QAT` champion** (`1.46×` RT) — run **faster than real-time on ESP32-S3**.
 
+Verified again on **ESP32-S3 N16R8** (`16 MB` Flash, `8 MB` Octal PSRAM, `esp-tflite-micro 1.4.4`, `esp-nn 1.6.0`, measured 2026-12-21): `c56` **`541.30 ms` (`7.39× RT`)**, `c96 QAT` **`3,063.69 ms` (`2.61× RT`)**, and `v2.5 Large QAT` **`5,416.72 ms` (`1.48× RT`)** with identical PSRAM arenas (`41.5 / 89.7 / 123.3 KB`).
+
 CER on the held-out test sets (trained on the 95k clips, `stride=2`, full-int8 calibrated on
 real dev log-mels):
 
