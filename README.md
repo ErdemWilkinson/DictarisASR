@@ -46,4 +46,4 @@ python scripts/export_tflite.py
 
 ## License
 
-MIT License — Erdem Aslan ([ErdemWilkinson](https://github.com/ErdemWilkinson) / [inviolus](https://huggingface.co/inviolus)).
+Code: [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE) and [MODEL_LICENSE.md](MODEL_LICENSE.md)) — Erdem Aslan ([ErdemWilkinson](https://github.com/ErdemWilkinson) / [inviolus](https://huggingface.co/inviolus)).
