@@ -19,7 +19,15 @@ def main() -> None:
     model_path = ARTIFACTS / "command_model.keras"
     if not model_path.exists():
         raise SystemExit("Train a model before exporting it.")
-    converter = tf.lite.TFLiteConverter.from_keras_model(tf.keras.models.load_model(model_path))
+    model = tf.keras.models.load_model(model_path, compile=False)
+    input_shape = (1, *model.input_shape[1:])
+
+    @tf.function(input_signature=[tf.TensorSpec(input_shape, tf.float32, name="features")])
+    def serve(x):
+        return model(x, training=False)
+
+    concrete = serve.get_concrete_function()
+    converter = tf.lite.TFLiteConverter.from_concrete_functions([concrete], model)
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
     converter.representative_dataset = representative_dataset
     converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]

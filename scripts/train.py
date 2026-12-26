@@ -64,8 +64,13 @@ def main() -> None:
     if len({row["speaker"] for row in rows}) < 3:
         raise SystemExit("At least three speakers are needed for speaker-disjoint train/dev/test splits.")
 
-    labels = sorted({row["label"] for row in rows})
+    # Load fixed label list from commands.v1.json so missing classes never shift IDs
+    spec_path = ROOT / "commands.v1.json"
+    labels = json.loads(spec_path.read_text(encoding="utf-8"))["labels"]
     label_to_id = {label: index for index, label in enumerate(labels)}
+    rows = [row for row in rows if row["label"] in label_to_id]
+    if not rows:
+        raise SystemExit("No manifest rows match labels in commands.v1.json.")
     x = np.stack([features(row["path"]) for row in rows])
     y = np.array([label_to_id[row["label"]] for row in rows], dtype=np.int32)
     groups = np.array([row["speaker"] for row in rows])
@@ -106,7 +111,9 @@ def main() -> None:
     )
     ARTIFACTS.mkdir(exist_ok=True)
     model.save(ARTIFACTS / "command_model.keras")
-    np.save(ARTIFACTS / "representative_features.npy", x[train_idx][:200])
+    # Shuffle train_idx with a fixed seed so calibration covers all classes/speakers
+    cal_idx = np.random.default_rng(42).permutation(train_idx)[:200]
+    np.save(ARTIFACTS / "representative_features.npy", x[cal_idx])
     (ARTIFACTS / "labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=2), encoding="utf-8")
     report = {"split": {"train_samples": int(len(train_idx)), "dev_samples": int(len(dev_idx)), "test_samples": int(len(test_idx)),
                         "train_speakers": sorted(set(groups[train_idx])), "dev_speakers": sorted(set(groups[dev_idx])),

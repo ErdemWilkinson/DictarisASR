@@ -163,7 +163,7 @@ def eval_tflite_on_jsonl(tflite_path: Path, jsonl_path: Path, limit: int = 1000)
         mean = mel.mean(axis=0, keepdims=True)
         std = mel.std(axis=0, keepdims=True) + 1e-5
         mel = ((mel - mean) / std).astype(np.float32)
-        # Chunk into fixed_t windows if clip > fixed_t (4.0s = 400 frames -> 200 frames? wait: 4.0s @ 10ms hop = 400 frames!)
+        # Chunk into fixed_t windows if clip > fixed_t (400 frames = 8.0 s @ 20 ms hop)
         T = mel.shape[0]
         probs_chunks = []
         for s in range(0, max(1, T), fixed_t):
@@ -189,6 +189,7 @@ def eval_tflite_on_jsonl(tflite_path: Path, jsonl_path: Path, limit: int = 1000)
     return {
         "samples": len(rows),
         "cer": round(tot_ed / max(1, tot_ch), 4),
+        "wer": round(tot_wed / max(1, tot_w), 4),
     }
 
 
@@ -201,7 +202,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=30.0)
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--batch", type=int, default=48)
-    ap.add_argument("--frames", type=int, default=400, help="Static TFLite input frames (400 = 4.0s)")
+    ap.add_argument("--frames", type=int, default=400, help="Static TFLite input frames (400 = 8.0 s @ 20 ms hop)")
     ap.add_argument("--tag", default="dictaris_qat")
     args = ap.parse_args()
 

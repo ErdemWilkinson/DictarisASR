@@ -9,9 +9,9 @@ GitHub: [ErdemWilkinson/DictarisASR](https://github.com/ErdemWilkinson/DictarisA
 This repository holds two distinct paths:
 
 1. **Open-Vocabulary Turkish Conv1D-CTC Baseline (`DictarisASR v2 / v2.5`) — Frozen:**
-   Trained from scratch on public Turkish speech corpora (Common Voice TR, FLEURS, MediaSpeech) and quantized with native `Conv1D -> Conv2D` QAT (`165–261 KB`). Runs faster than real time on ESP32-P4, ESP32-S3, and ESP32-C6. **Frozen for deployment:** character-level CTC without a large language model still produces high word error rates (`~70–85%` WER) and `3–5 s` window latency.
+   Trained from scratch on public Turkish speech corpora (Common Voice TR, FLEURS, MediaSpeech) and quantized with native `Conv1D -> Conv2D` QAT (`165–261 KB`). Runs faster than real time on ESP32-P4, ESP32-S3, and ESP32-C6. **Frozen for deployment:** character-level CTC without a large language model still produces high word error rates (measured INT8 WER **`~87.2%–93.4%`**) and `3–5 s` window latency.
 2. **12-Command Whisper Classifier (`train.py`, `commands.v1.json`) — Active Target:**
-   Pipeline and speaker-disjoint recording protocol ([QUALITY_RECORDING_PROTOCOL.md](QUALITY_RECORDING_PROTOCOL.md)) are defined, but real whispered hardware recordings (`INMP441 / ICS-43434` I2S mic) are **not recorded yet (`0` samples)**.
+   Pipeline and speaker-disjoint recording protocol ([QUALITY_RECORDING_PROTOCOL.md](QUALITY_RECORDING_PROTOCOL.md)) are defined, but real whispered hardware recordings (`INMP441 / ICS-43434` I2S mic) are **not recorded yet (`0` real whispered recordings)**.
 
 ## Model Zoo (Open-Vocabulary CTC Baseline, Full-INT8)
 

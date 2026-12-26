@@ -18,7 +18,7 @@ Any model trained with the Turkish Speech Command Dataset is released under
 
 No model in this project has been trained with that dataset so far. The
 published CTC baseline (v11,
-[inviolus/erdem-asr-tr-baseline](https://huggingface.co/inviolus/erdem-asr-tr-baseline))
+[inviolus/DictarisASR](https://huggingface.co/inviolus/DictarisASR))
 uses Common Voice and a subset of the ISSAI Turkish Speech Corpus. Its
 weights are MIT licensed and keep the ISSAI copyright and license notice.
 
